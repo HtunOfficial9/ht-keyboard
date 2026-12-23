@@ -5,10 +5,12 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.HtAiRepository
+import com.example.ai.PaoVoiceStandards
 import com.example.ai.ProofreadResult
 import com.example.ai.VoiceAiLanguageMode
 import com.example.ai.VoiceStreamState
 import com.example.audio.AudioRecorderHelper
+import com.example.audio.AudioValidationError
 import com.example.data.AppLanguage
 import com.example.data.HTKeyboardDatabase
 import com.example.data.KeyboardPreferencesRepository
@@ -208,22 +210,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     text = text,
                     sourceEncoding = settings.value.myanmarEncoding,
                     uiInMyanmar = settings.value.appLanguage == AppLanguage.MY,
+                    paoDialect = settings.value.paoDialect,
                 )
                 _spellCheckState.value = SpellCheckUiState.Success(res)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Spell check failed", e)
-                val rawMsg = e.localizedMessage.orEmpty()
-                val friendlyMsg = if (rawMsg.contains("FirebaseApp is not initialized", ignoreCase = true)) {
-                    if (settings.value.appLanguage == AppLanguage.MY) {
-                        "ဤ APK တွင် Firebase ဖိုင် (google-services.json) မပါဝင်သေးသောကြောင့် AI စာလုံးစစ် နှင့် AI အသံရိုက် အသုံးမပြုနိုင်သေးပါ။ (ပအိုဝ်း/မြန်မာ/အင်္ဂလိပ် စာရိုက်စနစ်ကို ပုံမှန်အတိုင်း သုံးနိုင်ပါသည်။)"
-                    } else {
-                        "Firebase config (google-services.json) is missing in this APK build, so AI features are unavailable. Typing works normally."
-                    }
-                } else {
-                    rawMsg.ifBlank { "Spell check failed. Please try again." }
-                }
+                val friendlyMsg = PaoVoiceStandards.formatVoiceAiError(
+                    rawMessage = e.localizedMessage.orEmpty(),
+                    appLanguage = settings.value.appLanguage,
+                )
                 _spellCheckState.value = SpellCheckUiState.Error(friendlyMsg)
             }
         }
@@ -288,12 +285,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val durationSec = ((recorded?.durationMs ?: 0L) / 1000L).toInt()
         _recordingSeconds.value = 0
 
-        if (recorded == null || recorded.bytes.size < 600) {
+        val validationError = recorded?.validateForAi() ?: AudioValidationError.EMPTY
+        if (recorded == null || validationError != null) {
+            val isMy = settings.value.appLanguage == AppLanguage.MY
             _voiceAiState.value = VoiceAiUiState.Error(
-                if (settings.value.appLanguage == AppLanguage.MY) {
-                    "အသံဖမ်းချိန် တိုလွန်းပါသည်။ ခလုတ်နှိပ်ပြီး ကြည်လင်စွာ ပြောပါ။"
-                } else {
-                    "Recording was too short. Please speak clearly and try again."
+                when (validationError) {
+                    AudioValidationError.TOO_LONG -> if (isMy) {
+                        "အသံဖမ်းချိန် ရှည်လွန်းပါသည်။ ၁၂ မိနစ်အောက်သာ အသံသွင်းပါ။"
+                    } else {
+                        "Recording is too long. Please keep clips under 12 minutes."
+                    }
+                    else -> if (isMy) {
+                        "အသံဖမ်းချိန် တိုလွန်းပါသည်။ ခလုတ်နှိပ်ပြီး ကြည်လင်စွာ ပြောပါ။"
+                    } else {
+                        "Recording was too short. Please speak clearly and try again."
+                    }
                 }
             )
             return
@@ -303,6 +309,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val includeMeaning = _includeBurmeseMeaning.value
         val encoding = settings.value.myanmarEncoding
         val dialect = settings.value.paoDialect
+        val autoPunctuation = settings.value.voiceAutoPunctuation
 
         transcribeJob?.cancel()
         transcribeJob = viewModelScope.launch {
@@ -314,6 +321,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 outputEncoding = encoding,
                 paoDialect = dialect,
                 referenceText = referenceText,
+                autoPunctuation = autoPunctuation,
             ).collect { state ->
                 when (state) {
                     is VoiceStreamState.Loading -> _voiceAiState.value = VoiceAiUiState.Transcribing
@@ -330,16 +338,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     is VoiceStreamState.Error -> {
-                        val raw = state.message
-                        val friendly = if (raw.contains("FirebaseApp is not initialized", ignoreCase = true)) {
-                            if (settings.value.appLanguage == AppLanguage.MY) {
-                                "ဤ APK တွင် Firebase ဖိုင် (google-services.json) မပါဝင်သေးသောကြောင့် AI အသံရိုက် အသုံးမပြုနိုင်သေးပါ။"
-                            } else {
-                                "Firebase config (google-services.json) is missing in this APK build."
-                            }
-                        } else {
-                            raw
-                        }
+                        val friendly = PaoVoiceStandards.formatVoiceAiError(
+                            rawMessage = state.message,
+                            appLanguage = settings.value.appLanguage,
+                        )
                         _voiceAiState.value = VoiceAiUiState.Error(friendly)
                     }
                 }
