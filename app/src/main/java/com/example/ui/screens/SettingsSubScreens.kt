@@ -170,6 +170,10 @@ fun VoiceTypingScreen(
             statusMessage = if (isMy) "ဤစက်တွင် အသံရိုက်စနစ် မရရှိနိုင်ပါ" else "Speech recognition unavailable on this device"
             return
         }
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
+        }
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         speechRecognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {

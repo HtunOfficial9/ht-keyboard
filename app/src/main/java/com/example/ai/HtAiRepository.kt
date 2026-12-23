@@ -1,7 +1,9 @@
 package com.example.ai
 
 import android.util.Log
+import com.example.audio.AudioRecordingSpec
 import com.example.data.MyanmarEncoding
+import com.example.data.PaoDialect
 import com.example.keyboard.MyanmarEncodingConverter
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -26,7 +28,6 @@ import org.json.JSONObject
 private const val TAG = "HtAiRepository"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val MAX_INLINE_AUDIO_BYTES = 18 * 1024 * 1024 // < 20MB safety margin
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -142,6 +143,12 @@ data class ProofreadResult(
 
 class HtAiRepository {
 
+    private val transcribeSystemInstruction by lazy {
+        content {
+            text(PaoVoiceStandards.buildTranscribeSystemInstruction())
+        }
+    }
+
     private val primaryTranscribeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
@@ -150,15 +157,7 @@ class HtAiRepository {
                     thinkingLevel = ThinkingLevel.LOW
                 }
             },
-            systemInstruction = content {
-                text(
-                    "You are an expert Southeast Asian speech-to-text linguist specializing in " +
-                        "Pa'O (ပအိုဝ်း / blk, Taunggyi / Hkam Kaung Unicode orthography), " +
-                        "Myanmar Unicode (မြန်မာ), and English. " +
-                        "Transcribe spoken audio with maximum accuracy. Never invent sentences " +
-                        "that were not spoken."
-                )
-            },
+            systemInstruction = transcribeSystemInstruction,
         )
     }
 
@@ -170,15 +169,7 @@ class HtAiRepository {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
             },
-            systemInstruction = content {
-                text(
-                    "You are an expert Southeast Asian speech-to-text linguist specializing in " +
-                        "Pa'O (ပအိုဝ်း / blk, Taunggyi / Hkam Kaung Unicode orthography), " +
-                        "Myanmar Unicode (မြန်မာ), and English. " +
-                        "Transcribe spoken audio with maximum accuracy. Never invent sentences " +
-                        "that were not spoken."
-                )
-            },
+            systemInstruction = transcribeSystemInstruction,
         )
     }
 
@@ -261,103 +252,32 @@ class HtAiRepository {
 
     fun transcribeAudio(
         audioBytes: ByteArray,
-        mimeType: String,
+        mimeType: String = AudioRecordingSpec.MIME_TYPE,
         mode: VoiceAiLanguageMode,
         includeBurmeseMeaning: Boolean,
         outputEncoding: MyanmarEncoding,
-        paoDialect: com.example.data.PaoDialect = com.example.data.PaoDialect.HKAM_KAUNG,
+        paoDialect: PaoDialect = PaoDialect.HKAM_KAUNG,
         referenceText: String = "",
+        autoPunctuation: Boolean = true,
     ): Flow<VoiceStreamState> = flow {
         if (audioBytes.isEmpty()) {
             emit(VoiceStreamState.Error("Recorded audio is empty. Please try speaking again."))
             return@flow
         }
-        if (audioBytes.size > MAX_INLINE_AUDIO_BYTES) {
-            emit(VoiceStreamState.Error("Recording is too long. Please keep clips under 15 minutes."))
+        if (audioBytes.size > AudioRecordingSpec.MAX_INLINE_AUDIO_BYTES) {
+            emit(VoiceStreamState.Error("Recording is too long. Please keep clips under 12 minutes."))
             return@flow
         }
 
         emit(VoiceStreamState.Loading)
 
-        val cleanedRef = referenceText.trim()
-        val refHint = if (cleanedRef.isNotEmpty()) {
-            " The speaker may be reading or referencing this text for spelling guidance: \"$cleanedRef\". " +
-                "Still transcribe what is actually spoken in the audio, preserving accurate orthography."
-        } else {
-            ""
-        }
-
-        val languagePrompt = when (mode) {
-            VoiceAiLanguageMode.PAO -> buildString {
-                append("Listen carefully to this spoken Pa'O (ပအိုဝ်း / blk) audio recording. ")
-                append("Transcribe it strictly into accurate Pa'O Unicode script using ${paoDialect.promptHint}. ")
-                append("IMPORTANT: Do NOT translate Pa'O speech into Burmese words! Preserve Pa'O vocabulary and exact tone marks ")
-                append("including ꩻ (U+AA7B), ႏ (U+108F), ့ (U+1037), း (U+1038), ် (U+103A), ဉ်, and ဝ်. ")
-                append("Examples of correct Pa'O Unicode spelling: မင်္ဂလာႏ, ကျေꩻဇူꩻတင်ႏ, အဝ်ႏ, လွေꩻ, နီသွဉ်း, ခွေသွဉ်း, အွဉ်ႏ, ဟဝ်နေဟောင်း. ")
-                append(refHint)
-                if (includeBurmeseMeaning) {
-                    append(" After the exact Pa'O Unicode transcription line, add a separator line '---' followed by a concise natural Burmese Unicode translation.")
-                } else {
-                    append(" Return ONLY the accurate Pa'O Unicode transcription with no extra commentary.")
-                }
-            }
-            VoiceAiLanguageMode.MYANMAR -> buildString {
-                append("Transcribe this Burmese (မြန်မာ) audio recording accurately into clean Myanmar Unicode with natural punctuation. ")
-                append(refHint)
-                append(" Return ONLY the transcribed text.")
-            }
-            VoiceAiLanguageMode.SHAN -> buildString {
-                append("Transcribe this Shan (လိၵ်ႈတႆး / shn) audio recording accurately into Shan Unicode script. ")
-                append(refHint)
-                if (includeBurmeseMeaning) {
-                    append(" After the Shan transcription, add a line '---' followed by its Burmese Unicode translation.")
-                } else {
-                    append(" Return ONLY the Shan transcription.")
-                }
-            }
-            VoiceAiLanguageMode.MON -> buildString {
-                append("Transcribe this Mon (ဘာသာမန် / mnw) audio recording accurately into Mon Unicode script. ")
-                append(refHint)
-                if (includeBurmeseMeaning) {
-                    append(" After the Mon transcription, add a line '---' followed by its Burmese Unicode translation.")
-                } else {
-                    append(" Return ONLY the Mon transcription.")
-                }
-            }
-            VoiceAiLanguageMode.KAREN -> buildString {
-                append("Transcribe this Sgaw Karen (ကညီ / ksw) audio recording accurately into Sgaw Karen Unicode script. ")
-                append(refHint)
-                if (includeBurmeseMeaning) {
-                    append(" After the Sgaw Karen transcription, add a line '---' followed by its Burmese Unicode translation.")
-                } else {
-                    append(" Return ONLY the Sgaw Karen transcription.")
-                }
-            }
-            VoiceAiLanguageMode.RAKHINE -> buildString {
-                append("Transcribe this Rakhine (ရခိုင် / rki) audio recording accurately into Myanmar Unicode preserving natural Rakhine wording. ")
-                append(refHint)
-                if (includeBurmeseMeaning) {
-                    append(" After the Rakhine transcription, add a line '---' followed by its standard Burmese meaning if helpful.")
-                } else {
-                    append(" Return ONLY the transcription.")
-                }
-            }
-            VoiceAiLanguageMode.ENGLISH -> buildString {
-                append("Transcribe this English audio recording accurately with proper punctuation and capitalization. ")
-                append(refHint)
-                append(" Return ONLY the transcribed text.")
-            }
-            VoiceAiLanguageMode.AUTO -> buildString {
-                append("Detect whether the speaker is speaking Pa'O (ပအိုဝ်း), Burmese (မြန်မာ), Shan, Mon, Sgaw Karen, Rakhine, or English. ")
-                append("Transcribe it accurately in its original language using proper Unicode script (${paoDialect.promptHint} if Pa'O, using ꩻ U+AA7B and ႏ U+108F). ")
-                append(refHint)
-                if (includeBurmeseMeaning) {
-                    append(" If it is not Burmese or English, add a separator line '---' followed by its Burmese Unicode meaning.")
-                } else {
-                    append(" Return ONLY the transcription.")
-                }
-            }
-        }
+        val languagePrompt = PaoVoiceStandards.buildTranscriptionPrompt(
+            mode = mode,
+            dialect = paoDialect,
+            includeBurmeseMeaning = includeBurmeseMeaning,
+            referenceText = referenceText,
+            autoPunctuation = autoPunctuation,
+        )
 
         val inputContent = content {
             inlineData(audioBytes, mimeType)
@@ -371,7 +291,13 @@ class HtAiRepository {
                     val delta = chunk.text
                     if (!delta.isNullOrEmpty()) {
                         acc.append(delta)
-                        emit(VoiceStreamState.Streaming(acc.toString()))
+                        val partial = PaoVoiceStandards.splitTranscriptAndMeaning(
+                            raw = acc.toString(),
+                            isStreaming = true,
+                        ).transcript
+                        if (partial.isNotEmpty()) {
+                            emit(VoiceStreamState.Streaming(partial))
+                        }
                     }
                 }
                 acc.toString()
@@ -382,10 +308,19 @@ class HtAiRepository {
                 return@flow
             }
 
-            val parts = rawText.split("\n---\n", "---", limit = 2)
-            var mainText = parts[0].trim()
-            val meaning = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+            val parsed = PaoVoiceStandards.splitTranscriptAndMeaning(
+                raw = rawText,
+                isStreaming = false,
+            )
+            var mainText = parsed.transcript
+            val meaning = parsed.translation
 
+            if (mainText.isBlank()) {
+                emit(VoiceStreamState.Error("No speech could be transcribed. Please speak clearly near the microphone."))
+                return@flow
+            }
+
+            // Pa'O always outputs authentic Pa'O Unicode; only Burmese-only mode converts to Zawgyi.
             if (outputEncoding == MyanmarEncoding.ZAWGYI && mode == VoiceAiLanguageMode.MYANMAR) {
                 mainText = MyanmarEncodingConverter.unicodeToZawgyi(mainText)
             }
@@ -412,6 +347,7 @@ class HtAiRepository {
         text: String,
         sourceEncoding: MyanmarEncoding,
         uiInMyanmar: Boolean,
+        paoDialect: PaoDialect = PaoDialect.HKAM_KAUNG,
     ): ProofreadResult {
         val normalizedInput = if (sourceEncoding == MyanmarEncoding.ZAWGYI) {
             MyanmarEncodingConverter.zawgyiToUnicode(text)
@@ -419,15 +355,11 @@ class HtAiRepository {
             text
         }
 
-        val reasonLang = if (uiInMyanmar) "Burmese Unicode (မြန်မာ)" else "English"
-        val prompt = buildString {
-            append("Proofread and spell-check the following text. It may be in Myanmar Unicode, Pa'O (ပအိုဝ်း), English, or mixed. ")
-            append("Fix spelling mistakes, incorrect Myanmar Unicode stacking/vowel ordering (e.g. logical order consonant + medial + vowel), ")
-            append("tone marks, and grammar while keeping the exact meaning and language. ")
-            append("Write the 'summary' and each issue 'reason' in $reasonLang. ")
-            append("Text to check:\n")
-            append(normalizedInput)
-        }
+        val prompt = PaoVoiceStandards.buildProofreadPrompt(
+            normalizedInput = normalizedInput,
+            dialect = paoDialect,
+            uiInMyanmar = uiInMyanmar,
+        )
 
         val jsonStr = runWithFallback(primaryProofreadModel, fallbackProofreadModel) { model ->
             val buf = StringBuilder()
@@ -442,7 +374,9 @@ class HtAiRepository {
         }
 
         val obj = JSONObject(jsonStr)
-        var corrected = obj.optString("correctedText", normalizedInput)
+        var corrected = PaoVoiceStandards.normalizeTranscript(
+            obj.optString("correctedText", normalizedInput)
+        )
         if (sourceEncoding == MyanmarEncoding.ZAWGYI) {
             corrected = MyanmarEncodingConverter.unicodeToZawgyi(corrected)
         }

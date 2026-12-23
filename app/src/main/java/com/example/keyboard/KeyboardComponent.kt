@@ -89,6 +89,7 @@ fun HTKeyboardView(
     shortcuts: List<TextShortcut> = emptyList(),
     clipboardText: String? = null,
     isVoiceListening: Boolean = false,
+    isVoiceTranscribing: Boolean = false,
     voiceStatusText: String = "",
     showHideButton: Boolean = true,
     onCommitText: (String) -> Unit,
@@ -99,6 +100,7 @@ fun HTKeyboardView(
     onTriggerSpellCheck: (() -> Unit)? = null,
     onHideKeyboard: () -> Unit = {},
     onToggleVoice: () -> Unit = {},
+    onCancelVoice: () -> Unit = {},
     onOpenThemeApp: () -> Unit = {},
     onKeyFeedback: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -207,7 +209,12 @@ fun HTKeyboardView(
                         contentDescription = "Back to keys",
                         tint = Color.White,
                         bgColor = theme.accentKeyBgColor,
-                        onClick = { activePanel = ActiveKeyboardPanel.KEYS },
+                        onClick = {
+                            if (activePanel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
+                                onCancelVoice()
+                            }
+                            activePanel = ActiveKeyboardPanel.KEYS
+                        },
                     )
                 } else {
                     // Quick one-tap Script/Encoding pill: Pa'O / Uni / ZG / EN
@@ -281,11 +288,19 @@ fun HTKeyboardView(
                             if (panel == null) {
                                 onOpenThemeApp()
                             } else if (activePanel == panel) {
+                                if (panel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
+                                    onCancelVoice()
+                                }
                                 activePanel = ActiveKeyboardPanel.KEYS
                             } else if (panel == ActiveKeyboardPanel.VOICE) {
                                 activePanel = ActiveKeyboardPanel.VOICE
-                                onToggleVoice()
+                                if (!isVoiceTranscribing) {
+                                    onToggleVoice()
+                                }
                             } else {
+                                if (activePanel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
+                                    onCancelVoice()
+                                }
                                 activePanel = panel
                             }
                         },
@@ -354,6 +369,7 @@ fun HTKeyboardView(
                 ActiveKeyboardPanel.VOICE -> KeyboardVoicePanel(
                     theme = theme,
                     isListening = isVoiceListening,
+                    isTranscribing = isVoiceTranscribing,
                     statusText = voiceStatusText,
                     isMyanmarUi = isMyanmarUi,
                     onToggleVoice = onToggleVoice,

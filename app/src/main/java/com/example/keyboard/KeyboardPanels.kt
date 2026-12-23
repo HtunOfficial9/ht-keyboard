@@ -411,6 +411,7 @@ internal fun KeyboardClipboardPanel(
 internal fun KeyboardVoicePanel(
     theme: KeyboardThemePreset,
     isListening: Boolean,
+    isTranscribing: Boolean = false,
     statusText: String,
     isMyanmarUi: Boolean,
     onToggleVoice: () -> Unit,
@@ -429,15 +430,23 @@ internal fun KeyboardVoicePanel(
                 .clip(RoundedCornerShape(32.dp))
                 .background(if (isListening) theme.accentKeyBgColor else theme.specialKeyBgColor)
                 .border(2.dp, theme.accentKeyBgColor, RoundedCornerShape(32.dp))
-                .clickable { onToggleVoice() },
+                .clickable(enabled = !isTranscribing) { onToggleVoice() },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                contentDescription = if (isListening) "Stop listening" else "Start voice typing",
-                tint = if (isListening) theme.accentKeyTextColor else theme.accentKeyBgColor,
-                modifier = Modifier.size(28.dp),
-            )
+            if (isTranscribing) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = theme.accentKeyBgColor,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(28.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = if (isListening) "Stop listening" else "Start voice typing",
+                    tint = if (isListening) theme.accentKeyTextColor else theme.accentKeyBgColor,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(

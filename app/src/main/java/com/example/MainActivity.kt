@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -71,16 +72,7 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
-
-        when {
-            intent?.getBooleanExtra("open_voice_ai", false) == true -> {
-                viewModel.selectTab(MainTab.VOICE_AI)
-            }
-            intent?.getBooleanExtra("open_voice_settings", false) == true -> {
-                viewModel.selectTab(MainTab.SETTINGS)
-                viewModel.openSubScreen(SubScreen.VOICE)
-            }
-        }
+        handleLaunchIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -91,6 +83,24 @@ class MainActivity : ComponentActivity() {
                 useMyanmarFont = isMy,
             ) {
                 HTKeyboardApp(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        when {
+            intent?.getBooleanExtra("open_voice_ai", false) == true -> {
+                viewModel.selectTab(MainTab.VOICE_AI)
+            }
+            intent?.getBooleanExtra("open_voice_settings", false) == true -> {
+                viewModel.selectTab(MainTab.SETTINGS)
+                viewModel.openSubScreen(SubScreen.VOICE)
             }
         }
     }
