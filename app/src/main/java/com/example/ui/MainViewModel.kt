@@ -52,6 +52,7 @@ enum class SubScreen {
     CUSTOM_THEME,
     GUIDE,
     ABOUT,
+    PRIVACY,
 }
 
 sealed interface SpellCheckUiState {

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,17 +15,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -441,9 +447,11 @@ private fun GuideExampleCard(title: String, desc: String, example: String) {
 fun AboutScreen(
     settings: KeyboardSettings,
     onBack: () -> Unit,
+    onOpenPrivacy: () -> Unit,
 ) {
     BackHandler { onBack() }
     val isMy = settings.appLanguage == AppLanguage.MY
+    val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenHeader(
@@ -509,6 +517,101 @@ fun AboutScreen(
                 }
             }
 
+            // Pa'O Dedication Message & Contacts
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "ပအိုဝ်ႏမူႏခိုခွန်နင်ꩻသီးဖုံႏသြ လွောင်ႏဗူႏအဝ်ႏမꩻ ဖေႏကတွိုႏကဝ်ႏထွန်ႏထျꩻနဝ်ꩻ လွောင်ႏဗူႏခန်းဝင်ꩻကရိုꩻနဝ်ꩻ ခွေသွဥ်း {HKUN AYE HTUN} ဖစ်လဝ်းဟွိုန်ဗာႏ ပအိုဝ်ႏမူႏခိုခွန်နင်ꩻသီးဖုံႏသြ",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = NotoSansMyanmar,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 24.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("mailto:htunofficial9@gmail.com"))
+                                try { context.startActivity(intent) } catch (_: Exception) {}
+                            },
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("Email", fontSize = 12.sp, fontFamily = NotoSansMyanmar)
+                        }
+                        Button(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.facebook.com/share/1G3sTE4L59/"))
+                                try { context.startActivity(intent) } catch (_: Exception) {}
+                            },
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        ) {
+                            Text("Facebook", fontSize = 12.sp, fontFamily = NotoSansMyanmar, color = Color.White)
+                        }
+                    }
+                }
+            }
+
+            // APK Share & Update Action Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val shareIntent = Intent().apply {
+                            action = Intent.ACTION_SEND
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "HT Keyboard v1.1.0")
+                            putExtra(Intent.EXTRA_TEXT, "HT Keyboard v1.1.0 (Pa'O & Myanmar Keyboard) - Download: https://github.com/htunofficial9/HT-Keyboard/releases")
+                        }
+                        try { context.startActivity(Intent.createChooser(shareIntent, "Share APK")) } catch (_: Exception) {}
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isMy) "APK ရှဲရန်" else "Share APK", fontFamily = NotoSansMyanmar)
+                }
+
+                Button(
+                    onClick = {
+                        val updateIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/htunofficial9/HT-Keyboard/releases"))
+                        try { context.startActivity(updateIntent) } catch (_: Exception) {}
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isMy) "Update စစ်ဆေးရန်" else "Check Update", fontFamily = NotoSansMyanmar)
+                }
+            }
+
+            // Privacy Policy Button
+            OutlinedButton(
+                onClick = onOpenPrivacy,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isMy) "ကိုယ်ရေးလုံခြုံမှု မူဝါဒ (Privacy Policy)" else "Privacy Policy", fontFamily = NotoSansMyanmar)
+            }
+
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -533,11 +636,13 @@ fun AboutScreen(
                             text = if (isMy) "ကိုယ်ရေးလုံခြုံမှု မူဝါဒ" else "Privacy First",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
+                            fontFamily = NotoSansMyanmar,
                         )
                         Text(
                             text = if (isMy) "သင့်စာရိုက်မှုနှင့် အမြန်စာစုများသည် သင့်ဖုန်းအတွင်း၌သာ လုံခြုံစွာ သိမ်းဆည်းထားပါသည်။" else "Your typing, themes, and shortcuts stay strictly on your device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = NotoSansMyanmar,
                         )
                     }
                 }
@@ -549,7 +654,108 @@ fun AboutScreen(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
-                Text(if (isMy) "ပြန်သွားရန်" else "Done")
+                Text(if (isMy) "ပြန်သွားရန်" else "Done", fontFamily = NotoSansMyanmar)
+            }
+        }
+    }
+}
+
+@Composable
+fun PrivacyPolicyScreen(
+    settings: KeyboardSettings,
+    onBack: () -> Unit,
+) {
+    BackHandler { onBack() }
+    val isMy = settings.appLanguage == AppLanguage.MY
+    val context = LocalContext.current
+
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SubScreenHeader(
+            title = if (isMy) "ကိုယ်ရေးလုံခြုံမှု မူဝါဒ" else "Privacy Policy",
+            onBack = onBack,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        text = if (isMy) "HT Keyboard ကိုယ်ရေးလုံခြုံမှု မူဝါဒ (Privacy Policy)" else "HT Keyboard Privacy Policy",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansMyanmar,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "ပအိုဝ်ႏမူႏခိုခွန်နင်ꩻသီးဖုံႏသြ... HT Keyboard ၏ အဓိက ရည်ရွယ်ချက်မှာ ပအိုဝ်ႏနှင့် မြန်မာတိုင်းရင်းသားများအတွက် အသံသွင်းပြီးနောက် ရှည်လျားစွာ လက်ဖြင့် နှောက်နှောင် စာရိုက်စရာ မလိုဘဲ AI ဖြင့် အလိုအလျောက် တိကျစွာ စာသားပြောင်းပေးနိုင်ရန် (Voice-to-Text Studio) ဖြစ်ပါသည်။",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = NotoSansMyanmar,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 26.sp,
+                    )
+                    Text(
+                        text = if (isMy) "၁။ အသံအချက်အလက်များနှင့် လုံခြုံမှု\n- သင်အသံသွင်းသော အသံဖိုင်များကို AI မှ စာသားပြောင်းလဲရန်အတွက်သာ ယာယီအသုံးပြုပြီး သင့်ကိုယ်ရေးလုံခြုံမှုနှင့် လျှို့ဝှက်ချက်များကို အမြင့်ဆုံး ထိန်းသိမ်းပေးပါသည်။\n- သင်၏ စာရိုက်မှတ်တမ်းများ၊ အမြန်စာစုများနှင့် ကိုယ်ရေးအချက်အလက်များသည် သင့်ဖုန်းအတွင်း၌သာ လုံခြုံစွာ သိမ်းဆည်းထားပြီး ပြင်ပသို့ ပေါက်ကြားခြင်း မရှိပါ။"
+                        else "1. Voice Data & Security\n- Voice recordings are processed securely to transcribe speech into text, saving you from manual typing.\n- Your typing history and personal data stay strictly on your device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = NotoSansMyanmar,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 24.sp,
+                    )
+                    Text(
+                        text = if (isMy) "၂။ ဆက်သွယ်ရန်နှင့် ပံ့ပိုးမှု\nအကြံပြုချက်များရှိပါက အောက်ပါလင့်ခ်များမှတစ်ဆင့် ဆက်သွယ်နိုင်ပါသည်-"
+                        else "2. Contact & Support\nFor any inquiries or feedback, please contact us via:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = NotoSansMyanmar,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("mailto:htunofficial9@gmail.com"))
+                                try { context.startActivity(intent) } catch (_: Exception) {}
+                            },
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("Gmail", fontSize = 12.sp, fontFamily = NotoSansMyanmar)
+                        }
+                        Button(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.facebook.com/share/1G3sTE4L59/"))
+                                try { context.startActivity(intent) } catch (_: Exception) {}
+                            },
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        ) {
+                            Text("Facebook", fontSize = 12.sp, fontFamily = NotoSansMyanmar, color = Color.White)
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onBack,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            ) {
+                Text(if (isMy) "နားလည်ပါပြီ" else "Understood", fontFamily = NotoSansMyanmar)
             }
         }
     }

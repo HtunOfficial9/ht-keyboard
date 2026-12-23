@@ -44,6 +44,7 @@ import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.screens.AboutScreen
+import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.AppLanguageScreen
 import com.example.ui.screens.AppThemeScreen
 import com.example.ui.screens.AppearanceScreen
@@ -239,6 +240,11 @@ private fun HTKeyboardApp(viewModel: MainViewModel) {
                             onBack = viewModel::closeSubScreen,
                         )
                         SubScreen.ABOUT -> AboutScreen(
+                            settings = settings,
+                            onBack = viewModel::closeSubScreen,
+                            onOpenPrivacy = { viewModel.openSubScreen(SubScreen.PRIVACY) },
+                        )
+                        SubScreen.PRIVACY -> PrivacyPolicyScreen(
                             settings = settings,
                             onBack = viewModel::closeSubScreen,
                         )
