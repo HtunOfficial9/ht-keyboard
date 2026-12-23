@@ -1,0 +1,362 @@
+package com.example.ai
+
+import android.util.Log
+import com.example.data.MyanmarEncoding
+import com.example.keyboard.MyanmarEncodingConverter
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+
+private const val TAG = "HtAiRepository"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val MAX_INLINE_AUDIO_BYTES = 18 * 1024 * 1024 // < 20MB safety margin
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+enum class VoiceAiLanguageMode(
+    val id: String,
+    val labelMy: String,
+    val labelEn: String,
+    val shortBadge: String,
+) {
+    PAO("pao", "ပအိုဝ်း", "Pa'O", "Pa'O"),
+    MYANMAR("my", "မြန်မာ", "Burmese", "MM"),
+    ENGLISH("en", "English", "English", "EN"),
+    AUTO("auto", "အလိုအလျောက်", "Auto", "AUTO");
+}
+
+sealed interface VoiceStreamState {
+    data object Loading : VoiceStreamState
+    data class Streaming(val partialText: String) : VoiceStreamState
+    data class Success(
+        val transcript: String,
+        val translation: String?,
+        val detectedLanguage: String,
+    ) : VoiceStreamState
+    data class Error(val message: String) : VoiceStreamState
+}
+
+data class ProofreadIssue(
+    val original: String,
+    val suggestion: String,
+    val reason: String,
+)
+
+data class ProofreadResult(
+    val correctedText: String,
+    val hasChanges: Boolean,
+    val summary: String,
+    val issues: List<ProofreadIssue>,
+)
+
+class HtAiRepository {
+
+    private val primaryTranscribeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "You are an expert Southeast Asian speech-to-text linguist specializing in " +
+                        "Pa'O (ပအိုဝ်း / blk, Taunggyi / Hkam Kaung Unicode orthography), " +
+                        "Myanmar Unicode (မြန်မာ), and English. " +
+                        "Transcribe spoken audio with maximum accuracy. Never invent sentences " +
+                        "that were not spoken."
+                )
+            },
+        )
+    }
+
+    private val fallbackTranscribeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "You are an expert Southeast Asian speech-to-text linguist specializing in " +
+                        "Pa'O (ပအိုဝ်း / blk, Taunggyi / Hkam Kaung Unicode orthography), " +
+                        "Myanmar Unicode (မြန်မာ), and English. " +
+                        "Transcribe spoken audio with maximum accuracy. Never invent sentences " +
+                        "that were not spoken."
+                )
+            },
+        )
+    }
+
+    private val proofreadSchema = Schema.obj(
+        properties = mapOf(
+            "correctedText" to Schema.string(description = "The corrected full text with proper spelling, grammar, and Unicode ordering."),
+            "hasChanges" to Schema.boolean(description = "True if any spelling, grammar, or Unicode ordering fix was made."),
+            "summary" to Schema.string(description = "Short 1-sentence summary of the review."),
+            "issues" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "original" to Schema.string(description = "Original misspelled or awkward word/phrase."),
+                        "suggestion" to Schema.string(description = "Corrected word/phrase."),
+                        "reason" to Schema.string(description = "Brief reason for the fix."),
+                    )
+                ),
+                description = "List of individual spelling or grammar corrections."
+            ),
+        ),
+    )
+
+    private fun proofreadConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = proofreadSchema
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryProofreadModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = proofreadConfig(ThinkingLevel.LOW),
+        )
+    }
+
+    private val fallbackProofreadModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = proofreadConfig(ThinkingLevel.MINIMAL),
+        )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T,
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    fun transcribeAudio(
+        audioBytes: ByteArray,
+        mimeType: String,
+        mode: VoiceAiLanguageMode,
+        includeBurmeseMeaning: Boolean,
+        outputEncoding: MyanmarEncoding,
+        paoDialect: com.example.data.PaoDialect = com.example.data.PaoDialect.HKAM_KAUNG,
+    ): Flow<VoiceStreamState> = flow {
+        if (audioBytes.isEmpty()) {
+            emit(VoiceStreamState.Error("Recorded audio is empty. Please try speaking again."))
+            return@flow
+        }
+        if (audioBytes.size > MAX_INLINE_AUDIO_BYTES) {
+            emit(VoiceStreamState.Error("Recording is too long. Please keep clips under 15 minutes."))
+            return@flow
+        }
+
+        emit(VoiceStreamState.Loading)
+
+        val languagePrompt = when (mode) {
+            VoiceAiLanguageMode.PAO -> buildString {
+                append("Listen carefully to this spoken Pa'O (ပအိုဝ်း / blk) audio recording. ")
+                append("Transcribe it strictly into accurate Pa'O Unicode script using ${paoDialect.promptHint}. ")
+                append("IMPORTANT: Do NOT translate Pa'O speech into Burmese words! Preserve Pa'O vocabulary and exact tone marks ")
+                append("including ꩻ (U+AA7B), ႏ (U+108F), ့ (U+1037), း (U+1038), ် (U+103A), ဉ်, and ဝ်. ")
+                append("Examples of correct Pa'O Unicode spelling: မင်္ဂလာႏ, ကျေꩻဇူꩻတင်ႏ, အဝ်ႏ, လွေꩻ, နီသွဉ်း, ခွေသွဉ်း, အွဉ်ႏ, ဟဝ်နေဟောင်း. ")
+                if (includeBurmeseMeaning) {
+                    append("After the exact Pa'O Unicode transcription line, add a separator line '---' followed by a concise natural Burmese Unicode translation.")
+                } else {
+                    append("Return ONLY the accurate Pa'O Unicode transcription with no extra commentary.")
+                }
+            }
+            VoiceAiLanguageMode.MYANMAR -> buildString {
+                append("Transcribe this Burmese (မြန်မာ) audio recording accurately into clean Myanmar Unicode with natural punctuation. ")
+                append("Return ONLY the transcribed text.")
+            }
+            VoiceAiLanguageMode.ENGLISH -> buildString {
+                append("Transcribe this English audio recording accurately with proper punctuation and capitalization. ")
+                append("Return ONLY the transcribed text.")
+            }
+            VoiceAiLanguageMode.AUTO -> buildString {
+                append("Detect whether the speaker is speaking Pa'O (ပအိုဝ်း), Burmese (မြန်မာ), or English. ")
+                append("Transcribe it accurately in its original language using proper Unicode script (${paoDialect.promptHint} if Pa'O, using ꩻ U+AA7B and ႏ U+108F). ")
+                if (includeBurmeseMeaning) {
+                    append("If it is Pa'O, add a separator line '---' followed by its Burmese Unicode meaning.")
+                } else {
+                    append("Return ONLY the transcription.")
+                }
+            }
+        }
+
+        val inputContent = content {
+            inlineData(audioBytes, mimeType)
+            text(languagePrompt)
+        }
+
+        try {
+            val rawText = runWithFallback(primaryTranscribeModel, fallbackTranscribeModel) { model ->
+                val acc = StringBuilder()
+                model.generateContentStream(inputContent).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        acc.append(delta)
+                        emit(VoiceStreamState.Streaming(acc.toString()))
+                    }
+                }
+                acc.toString()
+            }.trim()
+
+            if (rawText.isBlank()) {
+                emit(VoiceStreamState.Error("No speech could be transcribed. Please speak clearly near the microphone."))
+                return@flow
+            }
+
+            val parts = rawText.split("\n---\n", "---", limit = 2)
+            var mainText = parts[0].trim()
+            val meaning = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (outputEncoding == MyanmarEncoding.ZAWGYI && mode == VoiceAiLanguageMode.MYANMAR) {
+                mainText = MyanmarEncodingConverter.unicodeToZawgyi(mainText)
+            }
+
+            emit(
+                VoiceStreamState.Success(
+                    transcript = mainText,
+                    translation = meaning,
+                    detectedLanguage = mode.labelEn,
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Audio transcription timed out", e)
+            emit(VoiceStreamState.Error("Transcription timed out. Please check your connection and try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Audio transcription failed", e)
+            emit(VoiceStreamState.Error(e.localizedMessage ?: "Failed to transcribe audio."))
+        }
+    }
+
+    suspend fun proofreadText(
+        text: String,
+        sourceEncoding: MyanmarEncoding,
+        uiInMyanmar: Boolean,
+    ): ProofreadResult {
+        val normalizedInput = if (sourceEncoding == MyanmarEncoding.ZAWGYI) {
+            MyanmarEncodingConverter.zawgyiToUnicode(text)
+        } else {
+            text
+        }
+
+        val reasonLang = if (uiInMyanmar) "Burmese Unicode (မြန်မာ)" else "English"
+        val prompt = buildString {
+            append("Proofread and spell-check the following text. It may be in Myanmar Unicode, Pa'O (ပအိုဝ်း), English, or mixed. ")
+            append("Fix spelling mistakes, incorrect Myanmar Unicode stacking/vowel ordering (e.g. logical order consonant + medial + vowel), ")
+            append("tone marks, and grammar while keeping the exact meaning and language. ")
+            append("Write the 'summary' and each issue 'reason' in $reasonLang. ")
+            append("Text to check:\n")
+            append(normalizedInput)
+        }
+
+        val jsonStr = runWithFallback(primaryProofreadModel, fallbackProofreadModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+
+        if (jsonStr.isBlank()) {
+            throw IllegalStateException("AI returned an empty spell-check response.")
+        }
+
+        val obj = JSONObject(jsonStr)
+        var corrected = obj.optString("correctedText", normalizedInput)
+        if (sourceEncoding == MyanmarEncoding.ZAWGYI) {
+            corrected = MyanmarEncodingConverter.unicodeToZawgyi(corrected)
+        }
+        val hasChanges = obj.optBoolean("hasChanges", corrected != text)
+        val summary = obj.optString("summary", "")
+        val issuesArr = obj.optJSONArray("issues")
+        val issues = buildList {
+            if (issuesArr != null) {
+                for (i in 0 until issuesArr.length()) {
+                    val item = issuesArr.optJSONObject(i) ?: continue
+                    add(
+                        ProofreadIssue(
+                            original = item.optString("original", ""),
+                            suggestion = item.optString("suggestion", ""),
+                            reason = item.optString("reason", ""),
+                        )
+                    )
+                }
+            }
+        }
+        return ProofreadResult(
+            correctedText = corrected,
+            hasChanges = hasChanges,
+            summary = summary,
+            issues = issues,
+        )
+    }
+}

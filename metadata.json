@@ -1,0 +1,6 @@
+{
+  "name": "HT Keyboard",
+  "description": "Bilingual Myanmar & English keyboard with customizable themes, layouts, voice typing, and built-in toolbar tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
