@@ -5,12 +5,10 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.HtAiRepository
-import com.example.ai.PaoVoiceStandards
 import com.example.ai.ProofreadResult
 import com.example.ai.VoiceAiLanguageMode
 import com.example.ai.VoiceStreamState
 import com.example.audio.AudioRecorderHelper
-import com.example.audio.AudioValidationError
 import com.example.data.AppLanguage
 import com.example.data.HTKeyboardDatabase
 import com.example.data.KeyboardPreferencesRepository
@@ -210,18 +208,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     text = text,
                     sourceEncoding = settings.value.myanmarEncoding,
                     uiInMyanmar = settings.value.appLanguage == AppLanguage.MY,
-                    paoDialect = settings.value.paoDialect,
                 )
                 _spellCheckState.value = SpellCheckUiState.Success(res)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Spell check failed", e)
-                val friendlyMsg = PaoVoiceStandards.formatVoiceAiError(
-                    rawMessage = e.localizedMessage.orEmpty(),
-                    appLanguage = settings.value.appLanguage,
+                _spellCheckState.value = SpellCheckUiState.Error(
+                    formatAiErrorMessage(e.localizedMessage.orEmpty())
                 )
-                _spellCheckState.value = SpellCheckUiState.Error(friendlyMsg)
+            }
+        }
+    }
+
+    private fun formatAiErrorMessage(raw: String): String {
+        val isMy = settings.value.appLanguage == AppLanguage.MY
+        return when {
+            raw.contains("FirebaseApp is not initialized", ignoreCase = true) -> {
+                if (isMy) {
+                    "ဤ APK တွင် Firebase ဖိုင် (google-services.json) မပါဝင်သေးသောကြောင့် AI စနစ် အသုံးမပြုနိုင်သေးပါ။ (ပုံမှန်စာရိုက်စနစ်ကို အသုံးပြုနိုင်ပါသည်။)"
+                } else {
+                    "Firebase config (google-services.json) is missing in this APK build. Typing works normally."
+                }
+            }
+            raw.contains("App Check", ignoreCase = true) -> {
+                if (isMy) {
+                    "Firebase App Check အတည်ပြုမရပါ ($raw)။ AI Studio Preview တွင် အသစ်ပြန် Install/Restart လုပ်ပြီး စမ်းကြည့်ပါ။"
+                } else {
+                    "Firebase App Check failed ($raw). Please restart/reinstall in AI Studio Preview or check your keystore SHA-1/SHA-256."
+                }
+            }
+            else -> raw.ifBlank {
+                if (isMy) "AI ချိတ်ဆက်မှု မအောင်မြင်ပါ။ ပြန်လည်ကြိုးစားပါ။" else "AI request failed. Please try again."
             }
         }
     }
@@ -285,21 +303,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val durationSec = ((recorded?.durationMs ?: 0L) / 1000L).toInt()
         _recordingSeconds.value = 0
 
-        val validationError = recorded?.validateForAi() ?: AudioValidationError.EMPTY
-        if (recorded == null || validationError != null) {
-            val isMy = settings.value.appLanguage == AppLanguage.MY
+        if (recorded == null || recorded.bytes.size < 600) {
             _voiceAiState.value = VoiceAiUiState.Error(
-                when (validationError) {
-                    AudioValidationError.TOO_LONG -> if (isMy) {
-                        "အသံဖမ်းချိန် ရှည်လွန်းပါသည်။ ၁၂ မိနစ်အောက်သာ အသံသွင်းပါ။"
-                    } else {
-                        "Recording is too long. Please keep clips under 12 minutes."
-                    }
-                    else -> if (isMy) {
-                        "အသံဖမ်းချိန် တိုလွန်းပါသည်။ ခလုတ်နှိပ်ပြီး ကြည်လင်စွာ ပြောပါ။"
-                    } else {
-                        "Recording was too short. Please speak clearly and try again."
-                    }
+                if (settings.value.appLanguage == AppLanguage.MY) {
+                    "အသံဖမ်းချိန် တိုလွန်းပါသည်။ ခလုတ်နှိပ်ပြီး ကြည်လင်စွာ ပြောပါ။"
+                } else {
+                    "Recording was too short. Please speak clearly and try again."
                 }
             )
             return
@@ -309,7 +318,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val includeMeaning = _includeBurmeseMeaning.value
         val encoding = settings.value.myanmarEncoding
         val dialect = settings.value.paoDialect
-        val autoPunctuation = settings.value.voiceAutoPunctuation
 
         transcribeJob?.cancel()
         transcribeJob = viewModelScope.launch {
@@ -321,7 +329,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 outputEncoding = encoding,
                 paoDialect = dialect,
                 referenceText = referenceText,
-                autoPunctuation = autoPunctuation,
             ).collect { state ->
                 when (state) {
                     is VoiceStreamState.Loading -> _voiceAiState.value = VoiceAiUiState.Transcribing
@@ -338,11 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     is VoiceStreamState.Error -> {
-                        val friendly = PaoVoiceStandards.formatVoiceAiError(
-                            rawMessage = state.message,
-                            appLanguage = settings.value.appLanguage,
-                        )
-                        _voiceAiState.value = VoiceAiUiState.Error(friendly)
+                        _voiceAiState.value = VoiceAiUiState.Error(formatAiErrorMessage(state.message))
                     }
                 }
             }

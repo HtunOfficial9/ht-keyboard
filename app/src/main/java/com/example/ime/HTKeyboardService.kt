@@ -34,12 +34,10 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.ai.HtAiRepository
-import com.example.ai.PaoVoiceStandards
 import com.example.ai.VoiceAiLanguageMode
 import com.example.ai.VoiceStreamState
 import com.example.ai.configureAppCheck
 import com.example.audio.AudioRecorderHelper
-import com.example.audio.AudioValidationError
 import com.example.data.HTKeyboardDatabase
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.KeyboardSettings
@@ -78,7 +76,6 @@ class HTKeyboardService :
     private var activeLangIndex by mutableStateOf(2)
     private var clipboardText by mutableStateOf<String?>(null)
     private var isVoiceListening by mutableStateOf(false)
-    private var isVoiceTranscribing by mutableStateOf(false)
     private var voiceStatusText by mutableStateOf("")
     private var lastSpaceTimestamp = 0L
 
@@ -86,7 +83,6 @@ class HTKeyboardService :
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        configureAppCheck(this, null)
 
         prefsRepo = KeyboardPreferencesRepository.getInstance(this)
         database = HTKeyboardDatabase.getInstance(this)
@@ -144,7 +140,6 @@ class HTKeyboardService :
                     shortcuts = latestShortcuts,
                     clipboardText = clipboardText,
                     isVoiceListening = isVoiceListening,
-                    isVoiceTranscribing = isVoiceTranscribing,
                     voiceStatusText = voiceStatusText,
                     onCommitText = { text -> handleCommitText(text) },
                     onBackspace = { handleBackspace() },
@@ -162,10 +157,6 @@ class HTKeyboardService :
                     },
                     onHideKeyboard = { requestHideSelf(0) },
                     onToggleVoice = { toggleDirectAiVoice() },
-                    onCancelVoice = {
-                        cancelActiveMicRecording()
-                        voiceStatusText = ""
-                    },
                     onOpenThemeApp = {
                         val intent = Intent(this@HTKeyboardService, MainActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -186,9 +177,7 @@ class HTKeyboardService :
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        // Release active microphone recording so the mic is never left open in the background,
-        // while allowing an already-submitted transcription job to finish cleanly.
-        cancelActiveMicRecording()
+        cancelAiRecording()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         super.onFinishInputView(finishingInput)
@@ -297,26 +286,18 @@ class HTKeyboardService :
         if (!granted) {
             voiceStatusText = "အသံသွင်းရန် ခွင့်ပြုချက် လိုအပ်ပါသည်"
             val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra("open_voice_ai", true)
             }
             startActivity(intent)
             return
         }
 
-        if (isVoiceTranscribing) {
-            return
-        }
-
         if (isVoiceListening) {
             val audio = recorder.stopAndRead()
             isVoiceListening = false
-            val validationError = audio?.validateForAi() ?: AudioValidationError.EMPTY
-            if (audio == null || validationError != null) {
-                voiceStatusText = when (validationError) {
-                    AudioValidationError.TOO_LONG -> "အသံဖမ်းချိန် ရှည်လွန်းပါသည် · ၁၂ မိနစ်အောက် ပြောပါ"
-                    else -> "အသံဖမ်းချိန် တိုလွန်းပါသည် · ပြန်နှိပ်ပါ"
-                }
+            if (audio == null || audio.bytes.size < 600) {
+                voiceStatusText = "အသံဖမ်းချိန် တိုလွန်းပါသည် · ပြန်နှိပ်ပါ"
                 return
             }
 
@@ -325,56 +306,41 @@ class HTKeyboardService :
                 1 -> VoiceAiLanguageMode.MYANMAR
                 else -> VoiceAiLanguageMode.ENGLISH
             }
-            val dialect = latestSettings.paoDialect
-            val autoPunctuation = latestSettings.voiceAutoPunctuation
-            val appLanguage = latestSettings.appLanguage
-
-            isVoiceTranscribing = true
             voiceStatusText = if (voiceMode == VoiceAiLanguageMode.PAO) {
-                "ပအိုဝ်း AI (${dialect.labelMy}) စာသားပြောင်းနေသည်..."
+                "ပအိုဝ်း AI စာသားပြောင်းနေသည်..."
             } else {
                 "AI စာသားပြောင်းနေသည်..."
             }
 
             aiJob?.cancel()
             aiJob = lifecycleScope.launch {
-                try {
-                    aiRepository.transcribeAudio(
-                        audioBytes = audio.bytes,
-                        mimeType = audio.mimeType,
-                        mode = voiceMode,
-                        includeBurmeseMeaning = false,
-                        outputEncoding = latestSettings.myanmarEncoding,
-                        paoDialect = dialect,
-                        autoPunctuation = autoPunctuation,
-                    ).collect { state ->
-                        when (state) {
-                            VoiceStreamState.Loading -> Unit
-                            is VoiceStreamState.Streaming -> {
-                                voiceStatusText = state.partialText.takeLast(32)
-                            }
-                            is VoiceStreamState.Success -> {
-                                val suffix = if (autoPunctuation) " " else ""
-                                currentInputConnection?.commitText(state.transcript + suffix, 1)
-                                voiceStatusText = "ထည့်သွင်းပြီးပါပြီ ✓"
-                                database.voiceTranscriptDao().insert(
-                                    VoiceTranscript(
-                                        languageLabel = voiceMode.shortBadge,
-                                        text = state.transcript,
-                                        durationSec = (audio.durationMs / 1000L).toInt(),
-                                    )
+                configureAppCheck(this@HTKeyboardService, null)
+                aiRepository.transcribeAudio(
+                    audioBytes = audio.bytes,
+                    mimeType = audio.mimeType,
+                    mode = voiceMode,
+                    includeBurmeseMeaning = false,
+                    outputEncoding = latestSettings.myanmarEncoding,
+                    paoDialect = latestSettings.paoDialect,
+                ).collect { state ->
+                    when (state) {
+                        VoiceStreamState.Loading -> Unit
+                        is VoiceStreamState.Streaming -> voiceStatusText = state.partialText.takeLast(32)
+                        is VoiceStreamState.Success -> {
+                            currentInputConnection?.commitText(state.transcript + " ", 1)
+                            voiceStatusText = "ထည့်သွင်းပြီးပါပြီ ✓"
+                            database.voiceTranscriptDao().insert(
+                                VoiceTranscript(
+                                    languageLabel = voiceMode.shortBadge,
+                                    text = state.transcript,
+                                    durationSec = (audio.durationMs / 1000L).toInt(),
                                 )
-                            }
-                            is VoiceStreamState.Error -> {
-                                voiceStatusText = PaoVoiceStandards.formatVoiceAiError(
-                                    rawMessage = state.message,
-                                    appLanguage = appLanguage,
-                                )
-                            }
+                            )
+                        }
+                        is VoiceStreamState.Error -> {
+                            voiceStatusText = state.message
                         }
                     }
-                } finally {
-                    isVoiceTranscribing = false
                 }
             }
         } else {
@@ -382,7 +348,7 @@ class HTKeyboardService :
             if (started) {
                 isVoiceListening = true
                 voiceStatusText = when (activeLangIndex) {
-                    2 -> "ပအိုဝ်း (${latestSettings.paoDialect.labelMy}) ပြောပါ · ပြီးလျှင် ပြန်နှိပ်ပါ"
+                    2 -> "ပအိုဝ်းစကား ပြောပါ · ပြီးလျှင် ပြန်နှိပ်ပါ"
                     1 -> "မြန်မာစကား ပြောပါ · ပြီးလျှင် ပြန်နှိပ်ပါ"
                     else -> "Speak English · tap again to send to AI"
                 }
@@ -392,16 +358,9 @@ class HTKeyboardService :
         }
     }
 
-    private fun cancelActiveMicRecording() {
-        recorder.cancel()
-        isVoiceListening = false
-    }
-
     private fun cancelAiRecording() {
         aiJob?.cancel()
-        aiJob = null
         recorder.cancel()
         isVoiceListening = false
-        isVoiceTranscribing = false
     }
 }
