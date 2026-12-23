@@ -47,11 +47,73 @@ enum class VoiceAiLanguageMode(
     val labelMy: String,
     val labelEn: String,
     val shortBadge: String,
+    val subtitleMy: String,
+    val subtitleEn: String,
 ) {
-    PAO("pao", "ပအိုဝ်း", "Pa'O", "Pa'O"),
-    MYANMAR("my", "မြန်မာ", "Burmese", "MM"),
-    ENGLISH("en", "English", "English", "EN"),
-    AUTO("auto", "အလိုအလျောက်", "Auto", "AUTO");
+    PAO(
+        "pao",
+        "ပအိုဝ်း · ပအိုဝ်း",
+        "Pa'O (ပအိုဝ်း)",
+        "Pa'O",
+        "ကိုယ်ပိုင်စကား ပြောရန် သို့မဟုတ် စာကြောင်း ဖတ်ရန်",
+        "Speak freely or read a Pa'O sentence aloud"
+    ),
+    MYANMAR(
+        "my",
+        "မြန်မာ",
+        "Burmese (မြန်မာ)",
+        "MM",
+        "ကိုယ်ပိုင်စကား ပြောရန် သို့မဟုတ် စာကြောင်း ဖတ်ရန်",
+        "Natural Burmese Unicode transcription"
+    ),
+    SHAN(
+        "shn",
+        "လိၵ်ႈတႆး · ရှမ်း",
+        "Shan (ရှမ်း)",
+        "SHN",
+        "ပြောဆိုသံကို ရှမ်းယူနီကုဒ်သို့ ပြောင်းပေးမည်",
+        "Shan Unicode speech-to-text"
+    ),
+    MON(
+        "mnw",
+        "ဘာသာမန် · မွန်",
+        "Mon (မွန်)",
+        "MNW",
+        "ပြောဆိုသံကို မွန်ယူနီကုဒ်သို့ ပြောင်းပေးမည်",
+        "Mon Unicode speech-to-text"
+    ),
+    KAREN(
+        "ksw",
+        "ကညီ · စကောကရင်",
+        "Sgaw Karen (ကရင်)",
+        "KSW",
+        "ပြောဆိုသံကို စကောကရင် ယူနီကုဒ်သို့ ပြောင်းပေးမည်",
+        "Sgaw Karen Unicode speech-to-text"
+    ),
+    RAKHINE(
+        "rki",
+        "ရခိုင်",
+        "Rakhine (ရခိုင်)",
+        "RKI",
+        "ပြောဆိုသံကို ရခိုင်စာသားသို့ ပြောင်းပေးမည်",
+        "Rakhine speech-to-text"
+    ),
+    ENGLISH(
+        "en",
+        "English",
+        "English",
+        "EN",
+        "Speak clearly in English",
+        "English speech-to-text with punctuation"
+    ),
+    AUTO(
+        "auto",
+        "အလိုအလျောက်",
+        "Auto Detect",
+        "AUTO",
+        "ဘာသာစကား အလိုအလျောက် ခွဲခြားပေးမည်",
+        "Automatically detects spoken language"
+    );
 }
 
 sealed interface VoiceStreamState {
@@ -204,6 +266,7 @@ class HtAiRepository {
         includeBurmeseMeaning: Boolean,
         outputEncoding: MyanmarEncoding,
         paoDialect: com.example.data.PaoDialect = com.example.data.PaoDialect.HKAM_KAUNG,
+        referenceText: String = "",
     ): Flow<VoiceStreamState> = flow {
         if (audioBytes.isEmpty()) {
             emit(VoiceStreamState.Error("Recorded audio is empty. Please try speaking again."))
@@ -216,6 +279,14 @@ class HtAiRepository {
 
         emit(VoiceStreamState.Loading)
 
+        val cleanedRef = referenceText.trim()
+        val refHint = if (cleanedRef.isNotEmpty()) {
+            " The speaker may be reading or referencing this text for spelling guidance: \"$cleanedRef\". " +
+                "Still transcribe what is actually spoken in the audio, preserving accurate orthography."
+        } else {
+            ""
+        }
+
         val languagePrompt = when (mode) {
             VoiceAiLanguageMode.PAO -> buildString {
                 append("Listen carefully to this spoken Pa'O (ပအိုဝ်း / blk) audio recording. ")
@@ -223,27 +294,67 @@ class HtAiRepository {
                 append("IMPORTANT: Do NOT translate Pa'O speech into Burmese words! Preserve Pa'O vocabulary and exact tone marks ")
                 append("including ꩻ (U+AA7B), ႏ (U+108F), ့ (U+1037), း (U+1038), ် (U+103A), ဉ်, and ဝ်. ")
                 append("Examples of correct Pa'O Unicode spelling: မင်္ဂလာႏ, ကျေꩻဇူꩻတင်ႏ, အဝ်ႏ, လွေꩻ, နီသွဉ်း, ခွေသွဉ်း, အွဉ်ႏ, ဟဝ်နေဟောင်း. ")
+                append(refHint)
                 if (includeBurmeseMeaning) {
-                    append("After the exact Pa'O Unicode transcription line, add a separator line '---' followed by a concise natural Burmese Unicode translation.")
+                    append(" After the exact Pa'O Unicode transcription line, add a separator line '---' followed by a concise natural Burmese Unicode translation.")
                 } else {
-                    append("Return ONLY the accurate Pa'O Unicode transcription with no extra commentary.")
+                    append(" Return ONLY the accurate Pa'O Unicode transcription with no extra commentary.")
                 }
             }
             VoiceAiLanguageMode.MYANMAR -> buildString {
                 append("Transcribe this Burmese (မြန်မာ) audio recording accurately into clean Myanmar Unicode with natural punctuation. ")
-                append("Return ONLY the transcribed text.")
+                append(refHint)
+                append(" Return ONLY the transcribed text.")
+            }
+            VoiceAiLanguageMode.SHAN -> buildString {
+                append("Transcribe this Shan (လိၵ်ႈတႆး / shn) audio recording accurately into Shan Unicode script. ")
+                append(refHint)
+                if (includeBurmeseMeaning) {
+                    append(" After the Shan transcription, add a line '---' followed by its Burmese Unicode translation.")
+                } else {
+                    append(" Return ONLY the Shan transcription.")
+                }
+            }
+            VoiceAiLanguageMode.MON -> buildString {
+                append("Transcribe this Mon (ဘာသာမန် / mnw) audio recording accurately into Mon Unicode script. ")
+                append(refHint)
+                if (includeBurmeseMeaning) {
+                    append(" After the Mon transcription, add a line '---' followed by its Burmese Unicode translation.")
+                } else {
+                    append(" Return ONLY the Mon transcription.")
+                }
+            }
+            VoiceAiLanguageMode.KAREN -> buildString {
+                append("Transcribe this Sgaw Karen (ကညီ / ksw) audio recording accurately into Sgaw Karen Unicode script. ")
+                append(refHint)
+                if (includeBurmeseMeaning) {
+                    append(" After the Sgaw Karen transcription, add a line '---' followed by its Burmese Unicode translation.")
+                } else {
+                    append(" Return ONLY the Sgaw Karen transcription.")
+                }
+            }
+            VoiceAiLanguageMode.RAKHINE -> buildString {
+                append("Transcribe this Rakhine (ရခိုင် / rki) audio recording accurately into Myanmar Unicode preserving natural Rakhine wording. ")
+                append(refHint)
+                if (includeBurmeseMeaning) {
+                    append(" After the Rakhine transcription, add a line '---' followed by its standard Burmese meaning if helpful.")
+                } else {
+                    append(" Return ONLY the transcription.")
+                }
             }
             VoiceAiLanguageMode.ENGLISH -> buildString {
                 append("Transcribe this English audio recording accurately with proper punctuation and capitalization. ")
-                append("Return ONLY the transcribed text.")
+                append(refHint)
+                append(" Return ONLY the transcribed text.")
             }
             VoiceAiLanguageMode.AUTO -> buildString {
-                append("Detect whether the speaker is speaking Pa'O (ပအိုဝ်း), Burmese (မြန်မာ), or English. ")
+                append("Detect whether the speaker is speaking Pa'O (ပအိုဝ်း), Burmese (မြန်မာ), Shan, Mon, Sgaw Karen, Rakhine, or English. ")
                 append("Transcribe it accurately in its original language using proper Unicode script (${paoDialect.promptHint} if Pa'O, using ꩻ U+AA7B and ႏ U+108F). ")
+                append(refHint)
                 if (includeBurmeseMeaning) {
-                    append("If it is Pa'O, add a separator line '---' followed by its Burmese Unicode meaning.")
+                    append(" If it is not Burmese or English, add a separator line '---' followed by its Burmese Unicode meaning.")
                 } else {
-                    append("Return ONLY the transcription.")
+                    append(" Return ONLY the transcription.")
                 }
             }
         }

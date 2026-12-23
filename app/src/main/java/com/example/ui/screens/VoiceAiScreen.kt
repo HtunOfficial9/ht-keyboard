@@ -36,26 +36,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,6 +80,11 @@ import com.example.data.VoiceTranscript
 import com.example.ui.VoiceAiUiState
 import com.example.ui.theme.NotoSansMyanmar
 
+private enum class VoiceStudioMode {
+    FREE_SPEAK,
+    READ_SENTENCE,
+}
+
 @Composable
 fun VoiceAiScreen(
     settings: KeyboardSettings,
@@ -95,7 +99,7 @@ fun VoiceAiScreen(
     onSelectDialect: (PaoDialect) -> Unit,
     onToggleMeaning: (Boolean) -> Unit,
     onStartRecording: () -> Unit,
-    onStopAndSend: () -> Unit,
+    onStopAndSend: (referenceText: String) -> Unit,
     onCancelRecording: () -> Unit,
     onInsertIntoPlayground: (String) -> Unit,
     onDeleteHistory: (VoiceTranscript) -> Unit,
@@ -103,6 +107,11 @@ fun VoiceAiScreen(
 ) {
     val context = LocalContext.current
     val isMy = settings.appLanguage == AppLanguage.MY
+
+    var showLanguageSheet by remember { mutableStateOf(false) }
+    var studioMode by remember { mutableStateOf(VoiceStudioMode.FREE_SPEAK) }
+    var referenceText by remember { mutableStateOf("") }
+    var practiceIdx by remember { mutableIntStateOf(0) }
 
     var hasPermission by remember {
         mutableStateOf(
@@ -138,11 +147,22 @@ fun VoiceAiScreen(
 
     val isRecording = uiState is VoiceAiUiState.Recording
     val isBusy = uiState is VoiceAiUiState.Transcribing || uiState is VoiceAiUiState.Streaming
+    val activePracticeSentence = paoPracticeSentences[practiceIdx % paoPracticeSentences.size]
+    val effectiveRefText = if (studioMode == VoiceStudioMode.READ_SENTENCE && selectedMode == VoiceAiLanguageMode.PAO) {
+        activePracticeSentence
+    } else {
+        referenceText
+    }
+
+    val modeHistory = remember(history, selectedMode) {
+        history.filter { it.languageLabel.equals(selectedMode.shortBadge, ignoreCase = true) }
+    }
+    val totalRecordedSec = remember(modeHistory) { modeHistory.sumOf { it.durationSec } }
 
     val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 1.24f,
+        targetValue = 1.22f,
         animationSpec = infiniteRepeatable(
             animation = tween(850),
             repeatMode = RepeatMode.Reverse,
@@ -150,149 +170,175 @@ fun VoiceAiScreen(
         label = "pulse_scale",
     )
 
+    fun handleMicTap() {
+        when {
+            isRecording -> onStopAndSend(effectiveRefText)
+            hasPermission -> onStartRecording()
+            else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header
-        item {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                            Text(
-                                text = "HT Voice AI",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    if (selectedMode == VoiceAiLanguageMode.PAO) {
-                        Text(
-                            text = if (isMy) "ပအိုဝ်းလိတ်မူ ယူနီကုဒ်" else "Pa'O Unicode Mode",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (isMy) "အသံဖြင့် စာရိုက်ရန်" else "AI Voice Recorder",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isMy) "ပအိုဝ်းစာ ရိုက်စရာမလိုဘဲ အသံသွင်းပြီး AI ဖြင့် တိကျစွာ စာသားပြောင်းနိုင်ပါသည်။" else "Record Pa'O, Burmese, or English speech and send straight to AI for accurate transcription.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        // Language Mode Pills
+        // Header matching reference voice studio with HT Emerald Green accents
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                VoiceAiLanguageMode.entries.forEach { mode ->
-                    val active = mode == selectedMode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .testTag("voice_mode_${mode.id}")
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (active) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainer
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (active) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                shape = RoundedCornerShape(14.dp),
-                            )
-                            .clickable(enabled = !isRecording && !isBusy) { onSelectMode(mode) },
-                        contentAlignment = Alignment.Center,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isMy) "အသံဖြင့် စာရိုက်ခြင်း" else "AI Voice Studio",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = NotoSansMyanmar,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = if (isMy) "ပအိုဝ်းစာ အသံသွင်းပြီး AI သို့ တိုက်ရိုက်ပို့ရန်" else "Record Pa'O speech and send straight to AI",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                        Text("AI", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // Language Dropdown Selector Bar (mirrors reference Screenshot_15-08-33 / 15-09-04!)
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_voice_language_sheet")
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(enabled = !isRecording && !isBusy) { showLanguageSheet = true },
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (isMy) "အသံသွင်းမည့် ဘာသာစကား" else "Recording language",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = NotoSansMyanmar,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = if (isMy) mode.labelMy else mode.labelEn,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 12.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
+                            text = if (isMy) selectedMode.labelMy else selectedMode.shortBadge,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontFamily = NotoSansMyanmar,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Choose language",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
             }
         }
 
-        // Pa'O Dialect Selector Pills (shown for Pa'O or Auto)
+        // Pa'O Dialect Toggle (when Pa'O or Auto selected)
         if (selectedMode == VoiceAiLanguageMode.PAO || selectedMode == VoiceAiLanguageMode.AUTO) {
-            item(key = "pao_dialect_selector") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = if (isMy) "ပအိုဝ်း ဒေသသုံး လေယူလေသိမ်း" else "Pa'O Dialect Orthography",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PaoDialect.entries.forEach { dialect ->
-                            val active = dialect == selectedDialect
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .testTag("pao_dialect_${dialect.id}")
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (active) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceContainer
-                                    )
-                                    .border(
-                                        width = if (active) 1.5.dp else 1.dp,
-                                        color = if (active) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                        shape = RoundedCornerShape(12.dp),
-                                    )
-                                    .clickable(enabled = !isRecording && !isBusy) { onSelectDialect(dialect) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = if (isMy) dialect.labelMy else dialect.labelEn,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    fontFamily = NotoSansMyanmar,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp),
+            item(key = "dialect_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PaoDialect.entries.forEach { dialect ->
+                        val active = dialect == selectedDialect
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .testTag("pao_dialect_${dialect.id}")
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainer
                                 )
-                            }
+                                .border(
+                                    width = if (active) 1.5.dp else 1.dp,
+                                    color = if (active) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable(enabled = !isRecording && !isBusy) { onSelectDialect(dialect) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (isMy) dialect.labelMy else dialect.labelEn,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontFamily = NotoSansMyanmar,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Recorder Card (Vibrant Green + Dark Charcoal signature aesthetic!)
+        // 2-Tab Segmented Switch: ကိုယ်ပိုင်စကား ပြောရန် | စာကြောင်း ဖတ်ရန် (directly from Screenshot_15-09-04!)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                VoiceTabPill(
+                    label = if (isMy) "ကိုယ်ပိုင်စကား ပြောရန်" else "Speak Freely",
+                    selected = studioMode == VoiceStudioMode.FREE_SPEAK,
+                    modifier = Modifier.weight(1f).testTag("voice_tab_free"),
+                    onClick = { studioMode = VoiceStudioMode.FREE_SPEAK },
+                )
+                VoiceTabPill(
+                    label = if (isMy) "စာကြောင်း ဖတ်ရန်" else "Read Sentence",
+                    selected = studioMode == VoiceStudioMode.READ_SENTENCE,
+                    modifier = Modifier.weight(1f).testTag("voice_tab_read"),
+                    onClick = { studioMode = VoiceStudioMode.READ_SENTENCE },
+                )
+            }
+        }
+
+        // Main Hero Recording Studio Card (combines Screenshot_15-08-09 waveform + Screenshot_15-09-04 text & big pill button!)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Column(
@@ -301,112 +347,199 @@ fun VoiceAiScreen(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isRecording) 0.85f else 0.35f),
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isRecording) 0.72f else 0.28f),
                                     MaterialTheme.colorScheme.surfaceContainer,
                                 )
                             )
                         )
-                        .padding(horizontal = 20.dp, vertical = 26.dp),
+                        .padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Waveform bar visualizer
+                    // Waveform + Central Circular Emerald Mic (matching Screenshot_15-08-09!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            .height(78.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                     ) {
-                        amplitudes.forEach { level ->
-                            val barH = (if (isRecording) (8f + level * 38f) else 6f).dp
+                        val half = amplitudes.size / 2
+                        amplitudes.take(half).forEach { level ->
+                            val barH = (if (isRecording) (8f + level * 40f) else 6f).dp
                             Box(
                                 modifier = Modifier
-                                    .width(5.dp)
+                                    .width(4.dp)
                                     .height(barH)
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .clip(RoundedCornerShape(2.dp))
                                     .background(
                                         if (isRecording) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    ),
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isRecording) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .scale(pulseScale)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(66.dp)
+                                    .testTag("ai_voice_record_button")
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isBusy) MaterialTheme.colorScheme.surfaceContainerHighest
+                                        else MaterialTheme.colorScheme.primary
+                                    )
+                                    .border(3.dp, Color.White.copy(alpha = if (isRecording) 0.9f else 0.25f), CircleShape)
+                                    .clickable(enabled = !isBusy) { handleMicTap() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isRecording) Icons.Rounded.Send else Icons.Rounded.Mic,
+                                        contentDescription = if (isRecording) "Stop and send to AI" else "Record",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        amplitudes.drop(half).forEach { level ->
+                            val barH = (if (isRecording) (8f + level * 40f) else 6f).dp
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(barH)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (isRecording) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                                     ),
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Timer or status label
+                    // Status or Timer
                     val minutes = recordingSeconds / 60
                     val seconds = recordingSeconds % 60
                     Text(
                         text = when (uiState) {
-                            VoiceAiUiState.Recording -> "%02d:%02d".format(minutes, seconds)
+                            VoiceAiUiState.Recording -> "%02d:%02d  ·  %s".format(
+                                minutes, seconds,
+                                if (isMy) "အသံသွင်းနေပါသည်..." else "Recording..."
+                            )
                             VoiceAiUiState.Transcribing -> if (isMy) "AI စာသားပြောင်းနေပါသည်..." else "Sending audio to AI..."
                             is VoiceAiUiState.Streaming -> if (isMy) "AI ရေးသားနေပါသည်..." else "Transcribing..."
-                            else -> if (isMy) "အသံသွင်းရန် မိုက်ခရိုဖုန်းကို နှိပ်ပါ" else "Tap the microphone to record"
+                            else -> if (studioMode == VoiceStudioMode.FREE_SPEAK) {
+                                if (isMy) "${selectedMode.shortBadge} ဘာသာဖြင့် တိုက်ရိုက်ပြောပါ သို့မဟုတ် ကိုးကားစာသား ထည့်ပြီး အသံထွက်ဖတ်ပါ။"
+                                else "Speak directly or optionally enter reference text for spelling accuracy."
+                            } else {
+                                if (isMy) "အောက်ပါ ပအိုဝ်းစာကြောင်းကို ကြည်လင်စွာ အသံထွက်ဖတ်ပြီး AI သို့ ပို့ပါ။"
+                                else "Read the sentence below aloud and send straight to AI."
+                            }
                         },
-                        style = if (isRecording) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyMedium,
+                        style = if (isRecording) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
                         color = if (isRecording || isBusy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (isRecording) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isRecording) FontWeight.Bold else FontWeight.Normal,
+                        fontFamily = NotoSansMyanmar,
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    // Big HT Green Circular Mic Button
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isRecording) {
-                            Box(
-                                modifier = Modifier
-                                    .size(92.dp)
-                                    .scale(pulseScale)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                            )
-                        }
-                        Box(
+                    // Mode-specific input / practice sentence box
+                    if (studioMode == VoiceStudioMode.FREE_SPEAK) {
+                        OutlinedTextField(
+                            value = referenceText,
+                            onValueChange = { referenceText = it },
+                            placeholder = {
+                                Text(
+                                    text = if (isMy) "ဤနေရာတွင် ရိုက်ပါ သို့မဟုတ် ကူးထည့်ပါ (မထည့်လည်းရပါသည်)" else "Optional: type or paste reference text",
+                                    fontFamily = NotoSansMyanmar,
+                                    fontSize = 13.sp,
+                                )
+                            },
                             modifier = Modifier
-                                .size(86.dp)
-                                .testTag("ai_voice_record_button")
-                                .clip(CircleShape)
-                                .background(
-                                    if (isBusy) MaterialTheme.colorScheme.surfaceContainerHighest
-                                    else MaterialTheme.colorScheme.primary
-                                )
+                                .fillMaxWidth()
+                                .testTag("voice_reference_input"),
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                focusedContainerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                                unfocusedContainerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
+                            ),
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .border(
-                                    width = 4.dp,
-                                    color = if (isRecording) Color.White.copy(alpha = 0.85f)
-                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                    shape = CircleShape,
-                                )
-                                .clickable(enabled = !isBusy) {
-                                    when {
-                                        isRecording -> onStopAndSend()
-                                        hasPermission -> onStartRecording()
-                                        else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                    RoundedCornerShape(16.dp),
+                                ),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
                         ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(34.dp),
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = activePracticeSentence,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = NotoSansMyanmar,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 28.sp,
                                 )
-                            } else {
-                                Icon(
-                                    imageVector = if (isRecording) Icons.Rounded.Send else Icons.Rounded.Mic,
-                                    contentDescription = if (isRecording) "Stop and send to AI" else "Start recording",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(36.dp),
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .clickable { practiceIdx++ }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = "Next sentence", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = if (isMy) "နောက်တစ်ကြောင်း" else "Next",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    AnimatedVisibility(visible = isRecording) {
+                    // Primary Pill Button (matching Screenshot_15-09-04's wide rounded CTA!)
+                    if (isRecording) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -415,21 +548,21 @@ fun VoiceAiScreen(
                                 onClick = onCancelRecording,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(50.dp)
                                     .testTag("cancel_recording_button"),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (isMy) "ပယ်ဖျက်" else "Cancel")
                             }
                             Button(
-                                onClick = onStopAndSend,
+                                onClick = { onStopAndSend(effectiveRefText) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(50.dp)
                                     .testTag("send_audio_ai_button"),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             ) {
                                 Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -437,29 +570,27 @@ fun VoiceAiScreen(
                                 Text(if (isMy) "AI သို့ ပို့ရန်" else "Send to AI")
                             }
                         }
-                    }
-
-                    // Burmese meaning toggle when Pa'O or Auto is selected
-                    AnimatedVisibility(visible = !isRecording && (selectedMode == VoiceAiLanguageMode.PAO || selectedMode == VoiceAiLanguageMode.AUTO)) {
-                        Row(
+                    } else {
+                        Button(
+                            onClick = { handleMicTap() },
+                            enabled = !isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .height(52.dp)
+                                .testTag("voice_primary_cta"),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         ) {
+                            Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isMy) "မြန်မာအဓိပ္ပာယ်ပါ တွဲဖော်ပြမည်" else "Include Burmese translation",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Switch(
-                                checked = includeBurmeseMeaning,
-                                onCheckedChange = onToggleMeaning,
-                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                                text = if (studioMode == VoiceStudioMode.READ_SENTENCE) {
+                                    if (isMy) "အသံထွက်ဖတ်ရန်" else "Read Aloud & Send"
+                                } else {
+                                    if (isMy) "အသံသွင်းပြီး AI သို့ ပို့ရန်" else "Record & Send to AI"
+                                },
+                                fontFamily = NotoSansMyanmar,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
@@ -468,206 +599,131 @@ fun VoiceAiScreen(
         }
 
         // Live AI Result or Error Card
-        when (uiState) {
-            is VoiceAiUiState.Streaming -> item(key = "streaming_card") {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = if (isMy) "AI စာသားပြောင်းနေသည်..." else "Live AI Output",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        Text(
-                            text = uiState.partialText,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontFamily = NotoSansMyanmar,
-                        )
-                    }
-                }
+        if (uiState is VoiceAiUiState.Streaming || uiState is VoiceAiUiState.Success || uiState is VoiceAiUiState.Error) {
+            item(key = "voice_result_card") {
+                VoiceAiResultCard(
+                    uiState = uiState,
+                    selectedMode = selectedMode,
+                    isMy = isMy,
+                    onCopy = { copyToClipboard(it) },
+                    onInsert = onInsertIntoPlayground,
+                )
             }
+        }
 
-            is VoiceAiUiState.Success -> item(key = "success_card") {
-                Surface(
+        // Toggle Card: စာသားကို သပ်ရပ်အောင် ပြင်ရန် / မြန်မာအဓိပ္ပာယ် တွဲဖော်ပြရန်
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = if (isMy) "AI ရလဒ် (${selectedMode.labelMy})" else "AI Transcript (${selectedMode.labelEn})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            IconButton(onClick = { copyToClipboard(uiState.transcript) }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy transcript", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            }
-                        }
-
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = uiState.transcript,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = if (isMy) "မြန်မာအဓိပ္ပာယ်ပါ တွဲဖော်ပြရန်" else "Include Burmese meaning",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = NotoSansMyanmar,
-                            lineHeight = 26.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-
-                        if (!uiState.translation.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                                    .padding(12.dp),
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = if (isMy) "မြန်မာအဓိပ္ပာယ်" else "Burmese Meaning",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = uiState.translation,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontFamily = NotoSansMyanmar,
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { copyToClipboard(uiState.transcript) },
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isMy) "ကူးယူရန်" else "Copy")
-                            }
-                            Button(
-                                onClick = { onInsertIntoPlayground(uiState.transcript) },
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            ) {
-                                Icon(Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isMy) "စမ်းရိုက်ထဲထည့်" else "Insert")
-                            }
-                        }
-                    }
-                }
-            }
-
-            is VoiceAiUiState.Error -> item(key = "error_card") {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Text(
-                            text = uiState.message,
+                            text = if (isMy) "ပအိုဝ်းနှင့် တိုင်းရင်းသားစကားများ၏ မြန်မာပြန်ကိုပါ ပြပေးသည်" else "Shows natural Burmese translation alongside transcript",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = includeBurmeseMeaning,
+                        onCheckedChange = onToggleMeaning,
+                        colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                    )
                 }
             }
+        }
 
-            else -> Unit
+        // Real Voice Recording Progress Card (backed by actual Room DB records)
+        item {
+            VoiceGoalProgressCard(
+                languageLabel = selectedMode.shortBadge,
+                clipsCount = modeHistory.size,
+                totalSeconds = totalRecordedSec,
+                isMy = isMy,
+            )
+        }
+
+        // On-Keyboard Toolbar Guide Card (mirrors Screenshot_15-08-09!)
+        item {
+            KeyboardToolbarGuideCard(isMy = isMy)
         }
 
         // Saved History Section
         if (history.isNotEmpty()) {
             item {
                 Text(
-                    text = if (isMy) "ယခင် အသံမှတ်တမ်းများ" else "Recent Voice Transcripts",
+                    text = if (isMy) "သင်၏ အသံမှတ်တမ်းများ" else "Your Saved Transcripts",
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = NotoSansMyanmar,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
             }
             items(history, key = { it.id }) { item ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onInsertIntoPlayground(item.text) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = "${item.languageLabel} · ${item.durationSec}s",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                            IconButton(onClick = { copyToClipboard(item.text) }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { onDeleteHistory(item) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Text(
-                            text = item.text,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontFamily = NotoSansMyanmar,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (item.translation.isNotBlank()) {
-                            Text(
-                                text = item.translation,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = NotoSansMyanmar,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                VoiceHistoryCard(
+                    item = item,
+                    onInsert = onInsertIntoPlayground,
+                    onCopy = { copyToClipboard(it) },
+                    onDelete = onDeleteHistory,
+                )
             }
         }
+    }
+
+    if (showLanguageSheet) {
+        VoiceLanguageSelectorSheet(
+            selectedMode = selectedMode,
+            isMy = isMy,
+            onSelect = onSelectMode,
+            onDismiss = { showLanguageSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun VoiceTabPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else Color.Transparent,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontFamily = NotoSansMyanmar,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

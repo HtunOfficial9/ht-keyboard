@@ -36,6 +36,7 @@ import com.example.MainActivity
 import com.example.ai.HtAiRepository
 import com.example.ai.VoiceAiLanguageMode
 import com.example.ai.VoiceStreamState
+import com.example.ai.configureAppCheck
 import com.example.audio.AudioRecorderHelper
 import com.example.data.HTKeyboardDatabase
 import com.example.data.KeyboardPreferencesRepository
@@ -82,6 +83,7 @@ class HTKeyboardService :
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        configureAppCheck(this, null)
 
         prefsRepo = KeyboardPreferencesRepository.getInstance(this)
         database = HTKeyboardDatabase.getInstance(this)
