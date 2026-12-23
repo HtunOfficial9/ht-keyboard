@@ -508,7 +508,7 @@ fun AboutScreen(
                             .padding(horizontal = 14.dp, vertical = 5.dp),
                     ) {
                         Text(
-                            text = if (isMy) "ဗားရှင်း 1.1.0" else "Version 1.1.0",
+                            text = if (isMy) "ဗားရှင်း 1.2.0" else "Version 1.2.0",
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
