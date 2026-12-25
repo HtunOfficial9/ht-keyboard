@@ -213,7 +213,7 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Info,
                     iconBgGreen = true,
                     title = if (isMy) "HT Keyboard အကြောင်း" else "About HT Keyboard",
-                    subtitle = if (isMy) "ဗားရှင်း 1.2.0 · ကိုယ်ရေးလုံခြုံမှု ဦးစားပေး" else "Version 1.2.0 · Privacy-first offline keyboard",
+                    subtitle = if (isMy) "ဗားရှင်း 1.3.0 · ကိုယ်ရေးလုံခြုံမှု ဦးစားပေး" else "Version 1.3.0 · Privacy-first offline keyboard",
                     tag = "settings_about",
                     onClick = { onOpenSubScreen(SubScreen.ABOUT) },
                 )

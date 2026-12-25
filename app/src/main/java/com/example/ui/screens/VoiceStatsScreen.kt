@@ -57,8 +57,13 @@ data class LeaderboardContributor(
     val rank: Int,
     val name: String,
     val emoji: String,
-    val durationText: String,
-)
+    val clipCount: Int,
+    val durationMinutes: Int,
+    val durationSeconds: Int,
+) {
+    val durationText: String
+        get() = if (durationMinutes > 0) "$durationMinutes မိနစ် $durationSeconds စက္ကန့်" else "$durationSeconds စက္ကန့်"
+}
 
 @Composable
 fun VoiceStatsScreen(
@@ -70,24 +75,22 @@ fun VoiceStatsScreen(
     val context = LocalContext.current
     val isMy = settings.appLanguage == AppLanguage.MY
 
-    var selectedTab by remember { mutableStateOf(0) } // 0: Stats & Leaderboard, 1: History
-
     val totalClips = history.size
     val totalSec = history.sumOf { it.durationSec }
     val totalMin = totalSec / 60
     val hoursStr = "%.1f".format(totalMin / 60f + if (totalMin % 60 > 0) (totalMin % 60) / 60f else 0f)
 
     val mockLeaderboard = listOf(
-        LeaderboardContributor(1, "ခွန်တန်သျှီယဝဏ္ဏ္ဏ၊", "🐢", "၁၂ မိနစ်"),
-        LeaderboardContributor(2, "Khon Phyu", "🐼", "၁၂ မိနစ်"),
-        LeaderboardContributor(3, "ဂုဋ်ဖြိုး", "🦜", "၁၁ မိနစ်"),
-        LeaderboardContributor(4, "KHUN TWO LAY", "🐼", "၁၁ မိနစ်"),
-        LeaderboardContributor(5, "ခွန်ထွိုက်ꩻရဲင်ꩻ၊", "🐯", "၁၀ မိနစ်"),
-        LeaderboardContributor(6, "Khun J", "🦊", "၁၀ မိနစ်"),
-        LeaderboardContributor(7, "Nagar Pokho", "🦊", "၁၀ မိနစ်"),
-        LeaderboardContributor(8, "ခွန်မောင်ႏပေႏ 1999", "🐯", "၉ မိနစ်"),
-        LeaderboardContributor(9, "သူꩻရိန်းမင်ꩻသာꩻ", "🐼", "၉ မိနစ်"),
-        LeaderboardContributor(10, "ခွန်အားဗွေ", "🦜", "၈ မိနစ်"),
+        LeaderboardContributor(1, "ခွန်တန်သျှီယဝဏ္ဏ", "🐢", 42, 12, 15),
+        LeaderboardContributor(2, "Khon Phyu", "🐼", 38, 12, 0),
+        LeaderboardContributor(3, "ဂုဋ်ဖြိုး", "🦜", 35, 11, 45),
+        LeaderboardContributor(4, "KHUN TWO LAY", "🐼", 33, 11, 10),
+        LeaderboardContributor(5, "ခွန်ထွိုက်ꩻရဲင်ꩻ", "🐯", 30, 10, 50),
+        LeaderboardContributor(6, "Khun J", "🦊", 28, 10, 20),
+        LeaderboardContributor(7, "Nagar Pokho", "🦊", 26, 10, 5),
+        LeaderboardContributor(8, "ခွန်မောင်ႏပေႏ 1999", "🐯", 24, 9, 30),
+        LeaderboardContributor(9, "သူꩻရိန်းမင်ꩻသာꩻ", "🐼", 22, 9, 12),
+        LeaderboardContributor(10, "ခွန်အားဗွေ", "🦜", 20, 8, 45),
     )
 
     Column(
@@ -312,13 +315,22 @@ fun VoiceStatsScreen(
                                 modifier = Modifier.width(24.dp),
                             )
                             Text(text = item.emoji, fontSize = 20.sp)
-                            Text(
-                                text = item.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = NotoSansMyanmar,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = NotoSansMyanmar,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${item.clipCount} ဖိုင် (အသံသွင်း)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontFamily = NotoSansMyanmar,
+                                    fontSize = 11.sp,
+                                )
+                            }
                         }
                         Text(
                             text = item.durationText,
