@@ -61,6 +61,8 @@ import com.example.ui.screens.TypingGuideScreen
 import com.example.ui.screens.TypingPrefsScreen
 import com.example.ui.screens.VoiceAiScreen
 import com.example.ui.screens.VoiceTypingScreen
+import com.example.ui.screens.TranslateScreen
+import com.example.ui.screens.VoiceStatsScreen
 import com.example.ui.theme.HTKeyboardTheme
 
 class MainActivity : ComponentActivity() {
@@ -248,6 +250,15 @@ private fun HTKeyboardApp(viewModel: MainViewModel) {
                             settings = settings,
                             onBack = viewModel::closeSubScreen,
                         )
+                        SubScreen.TRANSLATE -> TranslateScreen(
+                            settings = settings,
+                            onBack = viewModel::closeSubScreen,
+                        )
+                        SubScreen.VOICE_STATS -> VoiceStatsScreen(
+                            settings = settings,
+                            history = voiceHistory,
+                            onBack = viewModel::closeSubScreen,
+                        )
                         SubScreen.NONE -> Unit
                     }
                 }
@@ -334,6 +345,7 @@ private fun HTKeyboardApp(viewModel: MainViewModel) {
                     onDismissSpellCheck = viewModel::dismissSpellCheck,
                     onOpenVoiceAi = { viewModel.selectTab(MainTab.VOICE_AI) },
                     onOpenThemes = { viewModel.selectTab(MainTab.THEMES) },
+                    onOpenTranslate = { viewModel.openSubScreen(SubScreen.TRANSLATE) },
                     onOpenLanguages = { viewModel.openSubScreen(SubScreen.LANGUAGES) },
                     onOpenShortcuts = { viewModel.openSubScreen(SubScreen.SHORTCUTS) },
                     onRestartSetup = viewModel::restartOnboarding,
@@ -355,6 +367,7 @@ private fun HTKeyboardApp(viewModel: MainViewModel) {
                     onCancelRecording = viewModel::cancelVoiceRecording,
                     onInsertIntoPlayground = viewModel::insertTranscriptIntoPlayground,
                     onDeleteHistory = viewModel::deleteTranscript,
+                    onOpenVoiceStats = { viewModel.openSubScreen(SubScreen.VOICE_STATS) },
                 )
                 MainTab.THEMES -> ThemesScreen(
                     settings = settings,

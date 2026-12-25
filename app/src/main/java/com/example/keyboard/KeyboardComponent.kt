@@ -39,6 +39,10 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Quickreply
 import androidx.compose.material.icons.rounded.Spellcheck
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,6 +106,7 @@ fun HTKeyboardView(
     onToggleVoice: () -> Unit = {},
     onCancelVoice: () -> Unit = {},
     onOpenThemeApp: () -> Unit = {},
+    onOpenTranslate: () -> Unit = {},
     onKeyFeedback: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -139,7 +144,7 @@ fun HTKeyboardView(
         onCommitText(output)
     }
 
-    val keyHeight = (46f * settings.keyboardHeightScale).dp
+    val keyHeight = (42f * settings.keyboardHeightScale).dp
     val fontScale = settings.keyFontScale
     val rows = remember(isMyanmarMode, isPaoMode, settings.myanmarLayout, layer, shifted) {
         when (layer) {
@@ -269,39 +274,54 @@ fun HTKeyboardView(
                     .mapNotNull { ToolbarTool.fromId(it) }
                     .take(if (onTriggerSpellCheck != null) 4 else 5)
                 toolsToShow.forEach { tool ->
-                    val (icon, panel, desc) = when (tool) {
-                        ToolbarTool.CALCULATOR -> Triple(Icons.Rounded.Calculate, ActiveKeyboardPanel.CALCULATOR, "Calculator")
-                        ToolbarTool.SHORTCUTS -> Triple(Icons.Rounded.Quickreply, ActiveKeyboardPanel.SHORTCUTS, "Shortcuts")
-                        ToolbarTool.VOICE -> Triple(Icons.Rounded.GraphicEq, ActiveKeyboardPanel.VOICE, "AI Voice")
-                        ToolbarTool.CLIPBOARD -> Triple(Icons.Rounded.ContentPaste, ActiveKeyboardPanel.CLIPBOARD, "Clipboard")
-                        ToolbarTool.THEME -> Triple(Icons.Rounded.Palette, null, "Themes")
-                        ToolbarTool.EMOJI -> Triple(Icons.Rounded.EmojiEmotions, ActiveKeyboardPanel.EMOJI, "Emoji")
+                    val icon: ImageVector
+                    val panel: ActiveKeyboardPanel?
+                    when (tool) {
+                        ToolbarTool.CALCULATOR -> { icon = Icons.Rounded.Calculate; panel = ActiveKeyboardPanel.CALCULATOR }
+                        ToolbarTool.SHORTCUTS -> { icon = Icons.Rounded.Quickreply; panel = ActiveKeyboardPanel.SHORTCUTS }
+                        ToolbarTool.VOICE -> { icon = Icons.Rounded.GraphicEq; panel = ActiveKeyboardPanel.VOICE }
+                        ToolbarTool.CLIPBOARD -> { icon = Icons.Rounded.ContentPaste; panel = ActiveKeyboardPanel.CLIPBOARD }
+                        ToolbarTool.THEME -> { icon = Icons.Rounded.Palette; panel = null }
+                        ToolbarTool.EMOJI -> { icon = Icons.Rounded.EmojiEmotions; panel = ActiveKeyboardPanel.EMOJI }
+                        ToolbarTool.TRANSLATE -> { icon = Icons.Rounded.Translate; panel = null }
+                        ToolbarTool.CONVERTER -> { icon = Icons.Rounded.SwapHoriz; panel = null }
+                        ToolbarTool.ONE_HANDED -> { icon = Icons.Rounded.Smartphone; panel = null }
+                        ToolbarTool.FLOATING -> { icon = Icons.Rounded.OpenWith; panel = null }
                     }
                     val isActive = panel == activePanel && panel != null
                     ToolbarIconButton(
                         icon = icon,
-                        contentDescription = desc,
+                        contentDescription = tool.labelEn,
                         tint = if (isActive) theme.accentKeyTextColor else theme.keyTextColor.copy(alpha = 0.9f),
                         bgColor = if (isActive) theme.accentKeyBgColor else if (tool == ToolbarTool.VOICE) theme.accentKeyBgColor.copy(alpha = 0.22f) else theme.specialKeyBgColor,
                         onClick = {
                             onKeyFeedback()
-                            if (panel == null) {
-                                onOpenThemeApp()
-                            } else if (activePanel == panel) {
-                                if (panel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
-                                    onCancelVoice()
+                            when (tool) {
+                                ToolbarTool.THEME -> onOpenThemeApp()
+                                ToolbarTool.TRANSLATE -> onOpenTranslate()
+                                ToolbarTool.CONVERTER -> {
+                                    if (onToggleEncoding != null) onToggleEncoding()
                                 }
-                                activePanel = ActiveKeyboardPanel.KEYS
-                            } else if (panel == ActiveKeyboardPanel.VOICE) {
-                                activePanel = ActiveKeyboardPanel.VOICE
-                                if (!isVoiceTranscribing) {
-                                    onToggleVoice()
+                                else -> {
+                                    if (panel != null) {
+                                        if (activePanel == panel) {
+                                            if (panel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
+                                                onCancelVoice()
+                                            }
+                                            activePanel = ActiveKeyboardPanel.KEYS
+                                        } else if (panel == ActiveKeyboardPanel.VOICE) {
+                                            activePanel = ActiveKeyboardPanel.VOICE
+                                            if (!isVoiceTranscribing) {
+                                                onToggleVoice()
+                                            }
+                                        } else {
+                                            if (activePanel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
+                                                onCancelVoice()
+                                            }
+                                            activePanel = panel
+                                        }
+                                    }
                                 }
-                            } else {
-                                if (activePanel == ActiveKeyboardPanel.VOICE && isVoiceListening) {
-                                    onCancelVoice()
-                                }
-                                activePanel = panel
                             }
                         },
                     )
@@ -382,7 +402,7 @@ fun HTKeyboardView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         if (pending.isNotEmpty()) {
                             Box(
@@ -498,7 +518,7 @@ fun HTKeyboardView(
                                                     if (emitted.isNotEmpty()) {
                                                         emitConverted(emitted)
                                                     }
-                                                    if (shifted && !isBurmeseScript) {
+                                                    if (shifted) {
                                                         shifted = false
                                                     }
                                                 }

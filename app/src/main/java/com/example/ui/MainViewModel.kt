@@ -53,6 +53,8 @@ enum class SubScreen {
     GUIDE,
     ABOUT,
     PRIVACY,
+    TRANSLATE,
+    VOICE_STATS,
 }
 
 sealed interface SpellCheckUiState {

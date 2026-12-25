@@ -84,6 +84,7 @@ fun HomeScreen(
     onDismissSpellCheck: () -> Unit,
     onOpenVoiceAi: () -> Unit,
     onOpenThemes: () -> Unit,
+    onOpenTranslate: () -> Unit,
     onOpenLanguages: () -> Unit,
     onOpenShortcuts: () -> Unit,
     onRestartSetup: () -> Unit,
@@ -454,6 +455,7 @@ fun HomeScreen(
                 onToggleVoice = onOpenVoiceAi,
                 onHideKeyboard = { showEmbeddedKeyboard = false },
                 onOpenThemeApp = onOpenThemes,
+                onOpenTranslate = onOpenTranslate,
             )
         }
     }

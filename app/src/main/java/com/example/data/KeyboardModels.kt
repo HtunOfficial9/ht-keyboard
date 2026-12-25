@@ -64,11 +64,15 @@ enum class TypingOrder(val id: String, val labelEn: String, val labelMy: String)
 
 enum class ToolbarTool(val id: String, val labelEn: String, val labelMy: String) {
     CALCULATOR("calculator", "Calculator", "ဂဏန်းတွက်စက်"),
-    SHORTCUTS("shortcuts", "Shortcuts", "အမြန်စာစုများ"),
-    VOICE("voice", "Voice", "အသံရိုက်"),
-    CLIPBOARD("clipboard", "Clipboard", "ကလစ်ဘုတ်"),
-    THEME("theme", "Theme", "အပြင်အဆင်"),
-    EMOJI("emoji", "Emoji", "အီမိုဂျီ");
+    SHORTCUTS("shortcuts", "Shortcuts", "အမြန် စာများ"),
+    VOICE("voice", "Voice", "အသံဖြင့် စာရိုက်ခြင်း"),
+    CLIPBOARD("clipboard", "Clipboard", "ကလပ်ဘုတ်"),
+    THEME("theme", "Theme", "အပြင်အဆင်များ"),
+    EMOJI("emoji", "Emoji", "အီမိုဂျီ"),
+    TRANSLATE("translate", "Translate", "ဘာသာပြန်"),
+    CONVERTER("converter", "Zawgyi/Unicode", "ဇော်ဂျီ ⇄ ယူနီကုဒ်"),
+    ONE_HANDED("one_handed", "One-Handed", "လက်တစ်ဖက်သုံး"),
+    FLOATING("floating", "Floating", "ကီးဘုတ်အလွတ်");
 
     companion object {
         fun fromId(id: String): ToolbarTool? = entries.firstOrNull { it.id == id }
